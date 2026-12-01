@@ -11,12 +11,17 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Pinned to a commit SHA, not a tag: a tag is mutable and can be
       # repointed by the action owner (zizmor unpinned-uses / CWE-829). This is
