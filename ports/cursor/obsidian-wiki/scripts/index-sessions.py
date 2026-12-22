@@ -27,6 +27,9 @@ deterministically rather than left to the agent to remember:
     `~/.gemini/history/`, which holds only `.project_root` markers.
   * OpenCode migrated from `storage/project/*.json` to a SQLite database; the
     old path still resolves and holds a stale project registry.
+  * OpenCode 2 writes sessions to `session_v2` in that same database and leaves
+    the old `session` table behind, frozen. Reading only the old one reports no
+    sessions and no error.
 
 Reads only. Opens the OpenCode database read-only through the sqlite3 module,
 so no CLI and no dot-commands are involved at any point.
@@ -241,12 +244,23 @@ def opencode(cutoff):
         # to abuse. immutable=0 so a live WAL is still read correctly.
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
         con.row_factory = sqlite3.Row
-        rows = con.execute(
-            "SELECT id, title, directory, parent_id, time_created, time_updated "
-            "FROM session WHERE time_updated >= ? ORDER BY time_updated DESC",
-            (int(cutoff * 1000),)).fetchall()
-        for r in rows:
-            sid = r["id"] or ""
+        tables = {r["name"] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if not tables & {"session_v2", "session"}:
+            # A renamed table must not read as "no sessions"; main() records this.
+            raise RuntimeError("opencode.db has no session table this indexer knows")
+        # OpenCode 2 writes session_v2; the old table stays, frozen. Newest
+        # first, so a session migrated into both is listed once, from v2.
+        rows = {}
+        for table in ("session_v2", "session"):
+            if table not in tables:
+                continue
+            for r in con.execute(
+                    "SELECT id, title, directory, parent_id, time_created, time_updated "
+                    f"FROM {table} WHERE time_updated >= ? ORDER BY time_updated DESC",
+                    (int(cutoff * 1000),)):
+                rows.setdefault(r["id"] or "", r)
+        for sid, r in rows.items():
             out.append({
                 "tool": "opencode", "path": db,
                 "session_id": sid,

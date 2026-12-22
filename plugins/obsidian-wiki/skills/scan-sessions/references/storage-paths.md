@@ -281,9 +281,25 @@ may be worth reading, but do not report their emptiness as "no Gemini sessions".
 > vcs, time}` — never conversations. Globbing it finds nothing recent and reports
 > "no sessions" regardless of usage. This reference said otherwise until 0.7.2.
 
-**File format**: SQLite. The relevant tables are `session`, `message` and `part`;
-message and part content is JSON in a `data` column, reachable with
-`json_extract`.
+**File format**: SQLite, with two generations of tables in one file. Message and
+part content is JSON in a `data` column, reachable with `json_extract`.
+
+**OpenCode 2** writes `session_v2`, `session_message` and `session_part`. It copies
+older sessions into them and leaves the old tables in place, frozen, so a query
+against `session` still succeeds and finds nothing recent. Use these tables whenever
+`session_v2` exists.
+
+- `session_v2` — the same `id`, `parent_id`, `directory`, `title`, `time_created` and
+  `time_updated` columns as `session` below.
+- `session_message` — `id`, `session_id`, `type` (`user`, `assistant`, `synthetic`,
+  `system`, `compaction`, `idle`, …), `seq` (order within the session), `data`. A user
+  message's prose is at `data.text`.
+- `session_part` — `message_id`, `session_id`, `ordinal`, `type` (`text`, `reasoning`,
+  `tool`), `data`. Holds assistant bodies; the prose is in `text` parts, at `data.text`.
+- Sessions copied from the old tables have no `session_part` rows. Their assistant
+  bodies are inline, in the `data.content` array of `session_message`.
+
+**OpenCode 1** has only `session`, `message` and `part`:
 
 - `session` — `id` (`ses_…`), `project_id`, `parent_id`, `directory`, `title`,
   `time_created`, `time_updated` (epoch **milliseconds**), plus cost/token columns.
@@ -297,12 +313,31 @@ message and part content is JSON in a `data` column, reachable with
 
 ```sql
 SELECT id, title, directory, date(time_updated/1000,'unixepoch') AS updated
-FROM session
+FROM session_v2          -- OpenCode 1: session
 WHERE time_updated > (strftime('%s','now') - <days>*86400)*1000
 ORDER BY time_updated DESC;
 ```
 
-**Extraction** (one session, in order):
+**Extraction** (one session, in order), OpenCode 2, covering both places an
+assistant body can be:
+
+```sql
+SELECT role, text FROM (
+  SELECT seq, 0 AS n, type AS role, json_extract(data,'$.text') AS text
+  FROM session_message WHERE session_id = '<ses_id>' AND type = 'user'
+  UNION ALL
+  SELECT m.seq, c.key, m.type, json_extract(c.value,'$.text')
+  FROM session_message m, json_each(m.data,'$.content') c
+  WHERE m.session_id = '<ses_id>' AND m.type = 'assistant'
+    AND json_extract(c.value,'$.type') = 'text'
+  UNION ALL
+  SELECT m.seq, p.ordinal, m.type, json_extract(p.data,'$.text')
+  FROM session_message m JOIN session_part p ON p.message_id = m.id
+  WHERE m.session_id = '<ses_id>' AND p.type = 'text'
+) ORDER BY seq, n;
+```
+
+OpenCode 1:
 
 ```sql
 SELECT json_extract(m.data,'$.role'), json_extract(p.data,'$.text')
@@ -314,7 +349,7 @@ ORDER BY m.time_created, p.id;
 Read the DB **read-only** — OpenCode may be running, and a WAL is present:
 
 ```bash
-sqlite3 "file:$HOME/.local/share/opencode/opencode.db?mode=ro" "SELECT count(*) FROM session;"
+sqlite3 "file:$HOME/.local/share/opencode/opencode.db?mode=ro" "SELECT count(*) FROM session_v2;"
 ```
 
 Write `$HOME`, not `~`: a tilde inside the quoted `file:` URI is expanded by

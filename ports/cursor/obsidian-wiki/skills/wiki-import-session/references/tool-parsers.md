@@ -46,7 +46,10 @@ actually parsing a session — the skill body only names which tool applies.
   Every message carries its own timestamp, so dates need no mtime inference.
 - **OpenCode SQLite**: sessions live in `~/.local/share/opencode/opencode.db`, not
   in `storage/project/*.json` (a stale project registry). Open read-only
-  (`file:…?mode=ro`) — the app may be running and a WAL is present. Join `message`
+  (`file:…?mode=ro`) — the app may be running and a WAL is present. If the database
+  has a `session_v2` table (OpenCode 2), read `session_message` and `session_part`
+  with the OpenCode 2 extraction query in `storage-paths.md`; the older tables are
+  frozen and miss every newer session. Otherwise join `message`
   to `part` on `message_id`, keep parts whose `json_extract(data,'$.type')` is
   `text`, and order by `m.time_created, p.id`; the role is
   `json_extract(m.data,'$.role')`. Skip `tool`, `step-start`, `step-finish` and
