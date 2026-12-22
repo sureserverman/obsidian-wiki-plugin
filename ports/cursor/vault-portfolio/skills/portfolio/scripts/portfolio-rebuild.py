@@ -427,14 +427,61 @@ def read_utf8(path):
         return None, "io"
 
 
+# Bullet entries: `- **BL-NNN — Title.** text` and `- **BL-NNN** — text`, at the
+# left margin only; an indented one is a note inside an entry.
+BULLET_ANY = re.compile(r"[-*]\s+\*\*BL-\d+")
+BULLET_ENTRY = re.compile(r"[-*]\s+\*\*BL-(\d+)(\*\*)?\s+—\s+(.+)", re.S)
+BULLET_CLOSED = re.compile(r"\*\*(?:RESOLVED|CLOSED|DONE|IMPLEMENTED)\b")
+CLOSED_SECTION = re.compile(
+    r"(?:recently\s+)?(?:completed|closed|done|archived?|resolved|reconciled|superseded)\b", re.I)
+
+
+def bullet_title(rest, bold_id):
+    """`Title.** text` → `Title`; `text. More` → `text`, cut at 100 characters."""
+    rest = " ".join(rest.split())
+    title = re.split(r"\.\s", rest)[0] if bold_id else rest.split("**")[0]
+    title = title.strip().rstrip(".")
+    return title if len(title) <= 100 else title[:99].rstrip() + "…"
+
+
+def open_bullets(text):
+    """[(offset, id, title)] for each open bullet entry; None when `text` has no
+    bullet entries at all, so a file of closed ones is told from a freeform file."""
+    found, seen_any, closed_level = [], False, 0
+    # Each chunk is one heading line, or one margin bullet with the lines under it.
+    for m in re.finditer(r"^(?:#{1,6}\s.*$|[-*]\s.*(?:\n(?!#{1,6}\s|[-*]\s|---).*)*)", text, re.M):
+        chunk = m.group(0)
+        if chunk[0] == "#":
+            level = len(chunk) - len(chunk.lstrip("#"))
+            if not closed_level or level <= closed_level:
+                closed_level = level if CLOSED_SECTION.match(chunk[level:].strip()) else 0
+            continue
+        if not BULLET_ANY.match(chunk):
+            continue
+        seen_any = True
+        e = BULLET_ENTRY.match(chunk)
+        if e and not closed_level and not BULLET_CLOSED.search(chunk):
+            found.append((m.start(), e.group(1), bullet_title(e.group(3), e.group(2))))
+    return found if seen_any else None
+
+
 def count_backlog(home):
     bl = home / "backlog.md"
     if not bl.exists():
         return 0, []
     t = bl.read_text(errors="ignore")
-    idd = re.findall(r"^#{2,3}\s+BL-\d+\s+—\s+(.+)$", t, re.M)
-    if idd:
-        return len(idd), [x.strip() for x in idd[:3]]
+    heads = [(m.start(), m.group(1), m.group(2).strip()) for m in
+             re.finditer(r"^#{2,3}\s+BL-(\d+)\s+—\s+(.+)$", t, re.M)]
+    bullets = open_bullets(t)
+    if heads or bullets is not None:
+        # A bullet naming an entry already counted is a cross-reference to it.
+        seen = {bid for _, bid, _ in heads}
+        for at, bid, title in bullets or []:
+            if bid not in seen:
+                seen.add(bid)
+                heads.append((at, bid, title))
+        heads.sort()
+        return len(heads), [x[2] for x in heads[:3]]
     titles = [m.group(1).strip() for m in re.finditer(r"^##\s+(.+)$", t, re.M)
               if m.group(1).strip().lower() not in STRUCTURAL]
     return len(titles), titles[:3]
