@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """check-vendor.py — vault-portfolio's vendored copy of the planning lib matches its lock.
 
-    check-vendor.py --upstream <planning repo>            check
-    check-vendor.py --upstream <planning repo> --write    re-vendor every locked file
+    check-vendor.py --upstream <remote-agents repo>            check
+    check-vendor.py --upstream <remote-agents repo> --write    re-vendor every locked file
 
 vault-portfolio reads plans with the planning plugin's own parser, copied into
 src/vault-portfolio/core/vendor/staged_planning/ so the plugin never imports from
@@ -11,8 +11,9 @@ another plugin's install. A copy drifts silently, so vendor.lock pins each file:
     <file> <sha256> <upstream commit>
 
 The check fails (exit 1) when a vendored file differs from its lock hash, when the
-upstream repo's core/lib/<file> differs from it (in the working tree or at HEAD),
-when the lock's commit does not hold those bytes, or when the vendored package
+upstream repo's planning/core/lib/<file> differs from it (in the working tree or at HEAD),
+when the lock's commit does not hold those bytes (there, or at core/lib/<file> in
+a commit older than the move into remote-agents), or when the vendored package
 holds a file the lock does not name. It reads the checkout it is given and fetches
 nothing: a checkout that is behind its own remote is compared as it stands.
 `--write` copies every locked file from the upstream checkout and rewrites the
@@ -36,7 +37,9 @@ ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "src" / "vault-portfolio" / "core" / "vendor"
 PACKAGE = VENDOR / "staged_planning"
 LOCK = VENDOR / "vendor.lock"
-UPSTREAM_LIB = "core/lib"
+UPSTREAM_LIB = "planning/core/lib"
+# Where a commit made before the plugin moved into remote-agents (7.0.0) holds the lib.
+OLD_UPSTREAM_LIB = "core/lib"
 
 LINE_RE = re.compile(r"^([A-Za-z0-9_.-]+\.py) ([0-9a-f]{64}) ([0-9a-f]{40})$")
 
@@ -95,6 +98,8 @@ def check(upstream: Path) -> list[str]:
                             "(re-vendor with --write)")
         at_commit = git(upstream, "show", f"{commit}:{UPSTREAM_LIB}/{name}", binary=True)
         if at_commit is None:
+            at_commit = git(upstream, "show", f"{commit}:{OLD_UPSTREAM_LIB}/{name}", binary=True)
+        if at_commit is None:
             problems.append(f"{name}: lock commit {commit[:12]} has no {UPSTREAM_LIB}/{name}")
         elif sha256(at_commit) != locked:
             problems.append(f"{name}: lock commit {commit[:12]} does not hold the locked bytes")
@@ -129,7 +134,7 @@ def write(upstream: Path) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--upstream", required=True, type=Path,
-                    help="the planning repo checkout the lib is vendored from")
+                    help="the remote-agents checkout the lib is vendored from")
     ap.add_argument("--write", action="store_true",
                     help="re-copy every locked file from upstream and rewrite the lock")
     args = ap.parse_args()

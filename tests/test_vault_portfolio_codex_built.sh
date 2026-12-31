@@ -6,13 +6,13 @@
 # hosts/<host>/host.yaml, hosts/<host>/add/ and overrides/) by the planning repo's
 # build.py. This test runs that build's --check for every host tree present (by glob, so
 # a host added later is checked without editing this file) when a planning checkout is
-# found: $STAGED_PLANNING_ROOT, else a sibling ../staged-planning. Without one it says so
+# found: $STAGED_PLANNING_ROOT, else ../../infra/remote-agents/planning. Without one it says so
 # and checks nothing, so a hand edit of a host tree is only caught where the build is
 # present. (The name predates the Cursor and OpenCode trees.)
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PLANNING="${STAGED_PLANNING_ROOT:-$ROOT/../staged-planning}"
+PLANNING="${STAGED_PLANNING_ROOT:-$ROOT/../../infra/remote-agents/planning}"
 BUILD="$PLANNING/build/build.py"
 
 if [ ! -f "$BUILD" ]; then

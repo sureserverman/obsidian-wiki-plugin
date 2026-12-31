@@ -15,12 +15,12 @@
 # terminal and never into a file. It also checks that a reference quoting a written string
 # quotes it the same way on each host, and that the slug table the scripts read is the same.
 #
-# The build is the planning repo's build.py: $STAGED_PLANNING_ROOT, else a sibling
-# ../staged-planning. Without one it says so and checks nothing.
+# The build is the planning repo's build.py: $STAGED_PLANNING_ROOT, else
+# ../../infra/remote-agents/planning. Without one it says so and checks nothing.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PLANNING="${STAGED_PLANNING_ROOT:-$ROOT/../staged-planning}"
+PLANNING="${STAGED_PLANNING_ROOT:-$ROOT/../../infra/remote-agents/planning}"
 BUILD="$PLANNING/build/build.py"
 
 if [ ! -f "$BUILD" ]; then
